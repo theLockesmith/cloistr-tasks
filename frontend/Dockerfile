@@ -38,15 +38,18 @@ ENV NGINX_ENVSUBST_FILTER="NGINX_LOCAL_RESOLVERS|TASKS_BACKEND_HOST|^CLOISTR_"
 ENV TASKS_BACKEND_HOST="cloistr-tasks-backend.cloistr.svc.cluster.local"
 
 # Runtime service config served at /config.js (see default.conf.template).
-# Production values as the defaults is what keeps production unchanged: a
-# deployment that sets nothing resolves to production. Staging overrides these
-# at deploy time; nothing else differs between the two.
-ENV CLOISTR_RELAY_URL=wss://relay.cloistr.xyz \
-    CLOISTR_SIGNER_URL=https://signer.cloistr.xyz \
-    CLOISTR_BLOSSOM_URL=https://files.cloistr.xyz \
-    CLOISTR_DISCOVERY_URL=https://discover.cloistr.xyz \
-    CLOISTR_APP_URL=https://tasks.cloistr.xyz \
-    CLOISTR_ENVIRONMENT=production
+# Deliberately EMPTY. The deployment supplies every value (cloistr-config, both
+# overlays). An image with production addresses as defaults meant a staging
+# deployment missing a key silently talked to production; empty means it fails
+# where someone can see it. They are set to "" rather than left unset because
+# nginx's envsubst leaves an unset variable as literal ${...} text, which the
+# app would then use as an address.
+ENV CLOISTR_RELAY_URL="" \
+    CLOISTR_SIGNER_URL="" \
+    CLOISTR_BLOSSOM_URL="" \
+    CLOISTR_DISCOVERY_URL="" \
+    CLOISTR_APP_URL="" \
+    CLOISTR_ENVIRONMENT=""
 
 USER nginx
 
