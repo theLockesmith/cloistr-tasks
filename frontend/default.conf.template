@@ -49,6 +49,18 @@ server {
         return 200 'window.__CLOISTR_CONFIG__={"relayUrl":"${CLOISTR_RELAY_URL}","blossomUrl":"${CLOISTR_BLOSSOM_URL}","discoveryUrl":"${CLOISTR_DISCOVERY_URL}","signerUrl":"${CLOISTR_SIGNER_URL}","appUrl":"${CLOISTR_APP_URL}","environment":"${CLOISTR_ENVIRONMENT}"};';
     }
 
+    # Build identity written by @cloistr/vite-config's buildVersionPlugin. Exact
+    # match with its own root: without it, a missing file would fall through to
+    # location / and come back as index.html, and location / sends no
+    # Cache-Control, so a cached copy could report the previous build after a
+    # rollout.
+    location = /version.json {
+        root /usr/share/nginx/html;
+        access_log off;
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+    }
+
     location / {
         root /usr/share/nginx/html;
         index index.html;
