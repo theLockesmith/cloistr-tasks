@@ -111,3 +111,18 @@ smoke-test:
   needs: ["build:frontend"]
   variables:
     SMOKE_IMAGE: "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHORT_SHA"
+
+# /version.json must name the commit this pipeline built, and be served
+# uncached. Runs the image that build:frontend just pushed. The check itself is
+# frontend/tests/version-json.sh, which also runs locally.
+version-json:
+  extends: .cloistr-rules
+  stage: smoke
+  needs: ["build:frontend"]
+  image: alpine:3.22
+  services:
+    - name: "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHORT_SHA"
+      alias: appundertest
+  script:
+    - for i in $(seq 1 30); do wget -qO- http://appundertest:8080/ >/dev/null 2>&1 && break; sleep 2; done
+    - sh frontend/tests/version-json.sh http://appundertest:8080 "$CI_COMMIT_SHA"

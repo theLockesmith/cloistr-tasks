@@ -9,6 +9,17 @@ RUN npm ci --legacy-peer-deps
 
 # Copy source and build
 COPY . .
+
+# Build identity for /version.json (@cloistr/vite-config buildVersionPlugin).
+# The shared kaniko template passes the three CI_* values as build-args.
+# CI=true makes the build refuse to finish without a commit instead of writing
+# "unknown". Declared after the install, because CI=true also changes how npm
+# installs. A local docker build without them fails on purpose: pass
+# --build-arg CI= to build anyway.
+ARG CI=true
+ARG CI_COMMIT_SHA
+ARG CI_COMMIT_REF_NAME
+ARG CI_PIPELINE_ID
 RUN npm run build
 
 # Production stage - use unprivileged nginx for OpenShift compatibility
