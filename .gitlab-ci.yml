@@ -111,3 +111,21 @@ smoke-test:
   needs: ["build:frontend"]
   variables:
     SMOKE_IMAGE: "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHORT_SHA"
+
+# Fail-closed runtime config. Runs INSIDE the image build:frontend just pushed
+# and starts its nginx twice (frontend/tests/config-js-image.sh): with no
+# CLOISTR_* environment, /config.js must name no Cloistr host, so a deployment
+# that sets nothing fails visibly instead of reaching production; with values
+# set, it must serve exactly those.
+#
+# Not two services: the Kubernetes executor runs every service in the job's
+# pod, so two copies of the image would share one address and one port 8080.
+config-js:
+  extends: .cloistr-rules
+  stage: smoke
+  needs: ["build:frontend"]
+  image:
+    name: "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHORT_SHA"
+    entrypoint: [""]
+  script:
+    - sh frontend/tests/config-js-image.sh
