@@ -109,8 +109,25 @@ build:frontend:
 smoke-test:
   extends: .smoke-test
   needs: ["build:frontend"]
+  # The image has no address defaults and the page refuses to start without
+  # them, so give the smoke container staging-shaped values, as a deployment
+  # would. Job variables reach the service container.
   variables:
     SMOKE_IMAGE: "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHORT_SHA"
+    CLOISTR_RELAY_URL: "wss://relay.staging.cloistr.xyz"
+    CLOISTR_SIGNER_URL: "https://signer.staging.cloistr.xyz"
+    CLOISTR_BLOSSOM_URL: "https://files.staging.cloistr.xyz"
+    CLOISTR_DISCOVERY_URL: "https://discover.staging.cloistr.xyz"
+    CLOISTR_APP_URL: "https://tasks.staging.cloistr.xyz"
+    CLOISTR_ENVIRONMENT: "staging"
+    # Deployments leave this empty and derive it from their own hostname. The
+    # smoke container is reached as appundertest, so it must be told.
+    CLOISTR_BASE_DOMAIN: "staging.cloistr.xyz"
+  # The shared smoke script, then: no config error on the page, and no shared
+  # link that leaves staging (frontend/tests/smoke-config-check.cjs).
+  script:
+    - node /tmp/smoke.js
+    - node frontend/tests/smoke-config-check.cjs
 
 # Fail-closed runtime config. Runs INSIDE the image build:frontend just pushed
 # and starts its nginx twice (frontend/tests/config-js-image.sh): with no

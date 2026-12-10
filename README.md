@@ -58,7 +58,11 @@ REACT_APP_API_URL=http://localhost:3000/api
 
 ```bash
 # Frontend
-cd frontend && npm install && npm start
+# The page will not start without service addresses: it never falls back to
+# production. Set them for the dev server as a deployment would.
+export CLOISTR_RELAY_URL=... CLOISTR_SIGNER_URL=... CLOISTR_BLOSSOM_URL=... \
+       CLOISTR_DISCOVERY_URL=... CLOISTR_ENVIRONMENT=... CLOISTR_BASE_DOMAIN=...
+cd frontend && npm install && npm run dev
 
 # Backend
 cd backend && npm install && npm start
@@ -137,7 +141,7 @@ cd backend && npm install && npm start
 
 ```bash
 # Run both frontend and backend
-cd frontend && npm start &
+cd frontend && npm run dev &
 cd backend && npm start
 ```
 

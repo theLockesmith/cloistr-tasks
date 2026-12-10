@@ -30,13 +30,15 @@ export EXPECT_RELAY_URL=wss://relay.example.test \
        EXPECT_BLOSSOM_URL=https://files.example.test \
        EXPECT_DISCOVERY_URL=https://discover.example.test \
        EXPECT_APP_URL=https://tasks.example.test \
-       EXPECT_ENVIRONMENT=ci
+       EXPECT_ENVIRONMENT=ci \
+       EXPECT_BASE_DOMAIN=example.test
 export CLOISTR_RELAY_URL=$EXPECT_RELAY_URL \
        CLOISTR_SIGNER_URL=$EXPECT_SIGNER_URL \
        CLOISTR_BLOSSOM_URL=$EXPECT_BLOSSOM_URL \
        CLOISTR_DISCOVERY_URL=$EXPECT_DISCOVERY_URL \
        CLOISTR_APP_URL=$EXPECT_APP_URL \
-       CLOISTR_ENVIRONMENT=$EXPECT_ENVIRONMENT
+       CLOISTR_ENVIRONMENT=$EXPECT_ENVIRONMENT \
+       CLOISTR_BASE_DOMAIN=$EXPECT_BASE_DOMAIN
 start_nginx || exit 1
 sh "$here/config-js.sh" configured http://127.0.0.1:8080 || fail=1
 kill "$pid"; wait "$pid" 2>/dev/null

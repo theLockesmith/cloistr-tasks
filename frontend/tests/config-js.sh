@@ -38,7 +38,8 @@ case "$mode" in
       "blossomUrl=$EXPECT_BLOSSOM_URL" \
       "discoveryUrl=$EXPECT_DISCOVERY_URL" \
       "appUrl=$EXPECT_APP_URL" \
-      "environment=$EXPECT_ENVIRONMENT"; do
+      "environment=$EXPECT_ENVIRONMENT" \
+      "baseDomain=$EXPECT_BASE_DOMAIN"; do
       want="\"${pair%%=*}\":\"${pair#*=}\""
       printf '%s' "$body" | grep -qF "$want" || { echo "FAIL: missing $want"; fail=1; }
     done
