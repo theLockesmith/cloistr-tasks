@@ -10,7 +10,7 @@ import webpush from 'web-push';
 
 import { initializeDatabase, createPool, createAppPool } from './database/init.js';
 import { emptyToNull, toIntOrNull, isDoneColumnName } from './utils.js';
-import { authenticateToken, optionalAuth, issueJWT, refreshJWT } from './middleware/auth.js';
+import { authenticateToken, optionalAuth, issueJWT, refreshJWT, accountDeleted } from './middleware/auth.js';
 import { authenticateTokenOrNip98 } from './middleware/nip98.js';
 import { listAccess, hasAccess, templateAccess, taskAccess, cardAccess } from './lib/access.js';
 import { notifyBoardContributors } from './lib/notify.js';
@@ -2011,7 +2011,12 @@ app.get('/api/ical/:token.ics', async (req, res) => {
     if (userResult.rows.length === 0) {
       return res.status(404).json({ error: 'Feed not found' });
     }
-    const userId = userResult.rows[0].user_id;
+    const userId = userResult.rows[0].user_id; // the owner's pubkey
+    // Same answer as a revoked link. Not revoked for good: if the key gets an
+    // account again, its feed works again.
+    if (await accountDeleted(userId)) {
+      return res.status(404).json({ error: 'Feed not found' });
+    }
 
     const [templates, cards] = await Promise.all([
       pool.query(`

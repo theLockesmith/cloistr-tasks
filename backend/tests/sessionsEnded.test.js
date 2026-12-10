@@ -156,12 +156,50 @@ test('during an outage ordinary requests do not each wait, and recover soon afte
   expect(await check.ended(PK, SIGNED_IN)).toBe(true);
 });
 
+describe('account deleted', () => {
+  const deleted = (account_deleted, ended_before = SIGNED_IN) => json(200, { pubkey: PK, ended_before, account_deleted });
+
+  test.each([
+    ['true', true, true],
+    ['false, though sessions ended', false, false],
+    ['missing', undefined, false],
+    ['not a boolean', 'true', false],
+  ])('%s', async (_, field, expected) => {
+    reply = deleted(field);
+    expect(await check.accountDeleted(PK)).toBe(expected);
+    // Whatever the field holds, ended_before still counts.
+    expect(await check.ended(PK, SIGNED_IN - 1)).toBe(true);
+    expect(requests).toHaveLength(1);
+  });
+
+  test.each([...failures, ['200 without account_deleted', answer(SIGNED_IN)]])(
+    '%s: not deleted, unless the last known answer was', async (_, failing) => {
+      reply = failing;
+      expect(await check.accountDeleted(PK)).toBe(false);
+      clock += 2 * MINUTE;
+      reply = deleted(true);
+      expect(await check.accountDeleted(PK)).toBe(true);
+      clock += 30 * 24 * 60 * MINUTE;
+      reply = failing;
+      expect(await check.accountDeleted(PK)).toBe(true);
+    });
+
+  test('a new account on the same key brings it back', async () => {
+    reply = deleted(true);
+    expect(await check.accountDeleted(PK)).toBe(true);
+    clock += 2 * MINUTE;
+    reply = deleted(false);
+    expect(await check.accountDeleted(PK)).toBe(false);
+  });
+});
+
 describe('settings', () => {
   test('both unset: off, and nothing is asked', async () => {
     for (const env of [{}, { SIGNER_INTERNAL_URL: '', SIGNER_INTERNAL_API_SECRET: '' }]) {
       const off = sessionsEndedFromEnv(env);
       expect(await off.ended(PK, undefined)).toBe(false);
       expect(await off.endedForRefresh(PK, undefined)).toBe(false);
+      expect(await off.accountDeleted(PK)).toBe(false);
     }
     expect(requests).toHaveLength(0);
   });

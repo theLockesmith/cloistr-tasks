@@ -5,6 +5,7 @@
  */
 
 import http from 'node:http';
+import { randomBytes } from 'node:crypto';
 import supertest from 'supertest';
 import jwt from 'jsonwebtoken';
 
@@ -17,15 +18,20 @@ const now = () => Math.floor(Date.now() / 1000);
 
 let signer, pool, request;
 let down = false;
+const asked = []; // pubkeys the signer was asked about
 const endedBefore = new Map(); // pubkey -> seconds; absent means null
+const accountDeleted = new Map(); // pubkey -> boolean; absent leaves the field out
 
 beforeAll(async () => {
   signer = http.createServer((req, res) => {
-    if (down) return req.socket.destroy();
     const pubkey = new URL(req.url, 'http://x').searchParams.get('pubkey');
+    asked.push(pubkey);
+    if (down) return req.socket.destroy();
     const ok = req.headers.authorization === 'Bearer fake-internal-secret';
     res.writeHead(ok ? 200 : 401, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(ok ? { pubkey, ended_before: endedBefore.get(pubkey) ?? null } : {}));
+    res.end(JSON.stringify(ok ? {
+      pubkey, ended_before: endedBefore.get(pubkey) ?? null, account_deleted: accountDeleted.get(pubkey),
+    } : {}));
   });
   await new Promise((r) => signer.listen(0, '127.0.0.1', r));
 
@@ -145,4 +151,52 @@ test('on a public board an ended session is treated as signed out', async () => 
   endedBefore.set(owner.pubkey, now() + 60);
   expect((await refresh(signedIn)).status).toBe(401); // also makes the new answer known
   expect((await view(signedIn)).status).toBe(404);
+});
+
+describe('the private calendar feed', () => {
+  // Signing in creates the settings row but asks the signer nothing, and the
+  // link is stored directly, so the feed request is the first to ask.
+  async function feedOf(user) {
+    expect((await signIn(user)).status).toBe(200);
+    const link = randomBytes(32).toString('hex');
+    const stored = await pool.query('UPDATE user_settings SET ical_token = $1 WHERE user_id = $2', [link, user.pubkey]);
+    expect(stored.rowCount).toBe(1);
+    asked.length = 0;
+    return () => request.get(`/api/ical/${link}.ics`);
+  }
+
+  test('stops once the account is deleted', async () => {
+    const user = newUser();
+    const feed = await feedOf(user);
+    accountDeleted.set(user.pubkey, true);
+    const res = await feed();
+    expect(res.status).toBe(404);
+    expect(res.text).not.toContain('VCALENDAR');
+    expect(asked).toEqual([user.pubkey]);
+  });
+
+  test('keeps working after signing out everywhere', async () => {
+    const user = newUser();
+    const feed = await feedOf(user);
+    endedBefore.set(user.pubkey, now() + 60);
+    accountDeleted.set(user.pubkey, false);
+    expect((await feed()).status).toBe(200);
+    expect(asked).toEqual([user.pubkey]);
+  });
+
+  test('keeps working when the signer does not send account_deleted', async () => {
+    const user = newUser();
+    const feed = await feedOf(user);
+    endedBefore.set(user.pubkey, now() + 60);
+    expect((await feed()).status).toBe(200);
+    expect(asked).toEqual([user.pubkey]);
+  });
+
+  test('keeps working when the signer cannot be reached', async () => {
+    const user = newUser();
+    const feed = await feedOf(user);
+    down = true;
+    expect((await feed()).status).toBe(200);
+    expect(asked).toEqual([user.pubkey]);
+  });
 });

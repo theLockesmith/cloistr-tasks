@@ -50,6 +50,9 @@ function sessionHasEnded(token) {
   return sessionsEnded.ended(claims.pubkey, signInTime(claims));
 }
 
+// True when the signer account behind this pubkey has been deleted.
+const accountDeleted = (pubkey) => sessionsEnded.accountDeleted(pubkey);
+
 // Verify JWT token and extract user info
 function verifyJWT(token) {
   try {
@@ -244,6 +247,7 @@ export {
   verifyJWT,
   issueJWT,
   refreshJWT,
+  accountDeleted,
   JWT_SECRET,
   JWT_EXPIRES_IN
 };

@@ -48,8 +48,8 @@ DATABASE_URL=postgresql://user:password@localhost/ritual_forge
 JWT_SECRET=your-secure-secret-change-in-production
 JWT_EXPIRES_IN=24h
 # Optional. Set both to end Tasks sessions when the signer account is deleted or
-# signed out everywhere; leave both unset to turn that off. The backend refuses
-# to start with only one.
+# signed out everywhere, and the private calendar feed when it is deleted; leave
+# both unset to turn that off. The backend refuses to start with only one.
 SIGNER_INTERNAL_URL=
 SIGNER_INTERNAL_API_SECRET=
 ```
