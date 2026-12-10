@@ -414,14 +414,18 @@ app.post('/api/auth/verify', async (req, res) => {
 app.post('/api/auth/refresh', authenticateToken, async (req, res) => {
   try {
     // The middleware has already validated this token.
-    const refreshed = refreshJWT(req.headers['authorization'].split(' ')[1]);
-    if (!refreshed) {
+    const { issued, refused } = await refreshJWT(req.headers['authorization'].split(' ')[1]);
+    if (refused === 'unknown') {
+      // No `action`: the current token is still good, so this is not a sign-out.
+      return res.status(503).json({ error: 'Cannot refresh right now. Try again later.' });
+    }
+    if (refused) {
       return res.status(401).json({
-        error: 'Session is too old to refresh. Please sign in again.',
+        error: 'This session can no longer be refreshed. Please sign in again.',
         action: 'login_required'
       });
     }
-    const { token, expiresAt, expiresIn } = refreshed;
+    const { token, expiresAt, expiresIn } = issued;
 
     res.json({
       access_token: token,

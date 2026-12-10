@@ -17,6 +17,7 @@ import {
   createAuthEvent,
   formatPubkey
 } from '../lib/nostr';
+import { refreshEndsSession } from '../lib/refreshOutcome';
 
 const AuthContext = createContext(null);
 
@@ -122,11 +123,12 @@ export const AuthProvider = ({ children }) => {
         }
       });
 
-      if (!response.ok) {
-        console.error('Token refresh failed');
+      if (refreshEndsSession(response.status)) {
+        console.error('Token refresh refused');
         clearAuth();
         return;
       }
+      if (!response.ok) throw new Error('HTTP ' + response.status);
 
       const data = await response.json();
 
@@ -143,8 +145,11 @@ export const AuthProvider = ({ children }) => {
 
       console.log('Token refreshed successfully');
     } catch (error) {
-      console.error('Token refresh error:', error);
-      clearAuth();
+      // The server could not say (signer or gateway down, offline). The current
+      // token is good until it expires, so keep it and try again before then.
+      console.warn('Token refresh not possible right now:', error);
+      const currentExpiry = localStorage.getItem('token_expiry');
+      if (currentExpiry) scheduleTokenRefresh(currentExpiry);
     }
   }, [API_BASE, clearAuth, scheduleTokenRefresh]);
 

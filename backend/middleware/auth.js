@@ -1,6 +1,7 @@
 // middleware/auth.js - Nostr authentication with JWT sessions
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
+import { sessionsEndedFromEnv } from '../lib/sessionsEnded.js';
 
 dotenv.config();
 
@@ -28,6 +29,26 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
 const MAX_SESSION_AGE = 30 * 24 * 60 * 60;
 // Replicas' clocks may differ slightly; a sign-in time further ahead is invalid.
 const CLOCK_SKEW = 5 * 60;
+
+// Asks the signer whether a session has ended (account deleted, or signed out
+// everywhere). Off unless both SIGNER_INTERNAL_* settings are set.
+let sessionsEnded;
+try {
+  sessionsEnded = sessionsEndedFromEnv();
+} catch (error) {
+  console.error('FATAL: %s Refusing to start.', error.message);
+  process.exit(1);
+}
+
+// When the user signed in, in unix seconds. Tokens issued before auth_time
+// existed count from their issue time.
+const signInTime = (claims) => (claims.auth_time === undefined ? claims.iat : claims.auth_time);
+
+// True when the signer has ended the session this (already verified) token is for.
+function sessionHasEnded(token) {
+  const claims = jwt.decode(token);
+  return sessionsEnded.ended(claims.pubkey, signInTime(claims));
+}
 
 // Verify JWT token and extract user info
 function verifyJWT(token) {
@@ -72,21 +93,30 @@ function issueJWT(pubkey, additionalClaims = {}) {
   };
 }
 
-// Re-issue a valid JWT with a new expiry and the SAME sign-in time. Returns
-// null once the sign-in is more than MAX_SESSION_AGE old, so a session cannot
-// be renewed forever. Throws if the token itself is not valid.
-function refreshJWT(token) {
+// Re-issue a valid JWT with a new expiry and the SAME sign-in time. Throws if
+// the token itself is not valid. Otherwise returns one of:
+//   { issued }            the new token
+//   { refused: 'over' }   the sign-in is more than MAX_SESSION_AGE old, or the
+//                         signer has ended the session: sign in again
+//   { refused: 'unknown' } the signer could not be asked: not extended, but the
+//                         current token stays valid until it expires
+async function refreshJWT(token) {
   const claims = jwt.verify(token, JWT_SECRET);
-  // Tokens issued before auth_time existed count from their issue time.
-  const signedInAt = claims.auth_time === undefined ? claims.iat : claims.auth_time;
+  const signedInAt = signInTime(claims);
   const age = Math.floor(Date.now() / 1000) - signedInAt;
-  if (!Number.isInteger(signedInAt) || age > MAX_SESSION_AGE || age < -CLOCK_SKEW) return null;
+  if (!Number.isInteger(signedInAt) || age > MAX_SESSION_AGE || age < -CLOCK_SKEW) return { refused: 'over' };
 
-  return issueJWT(claims.pubkey, {
-    username: claims.username || null,
-    email: claims.email || null,
-    auth_time: signedInAt
-  });
+  const ended = await sessionsEnded.endedForRefresh(claims.pubkey, signedInAt);
+  if (ended === null) return { refused: 'unknown' };
+  if (ended) return { refused: 'over' };
+
+  return {
+    issued: issueJWT(claims.pubkey, {
+      username: claims.username || null,
+      email: claims.email || null,
+      auth_time: signedInAt
+    })
+  };
 }
 
 // Authentication middleware - validates JWT and sets req.user
@@ -108,6 +138,13 @@ const authenticateToken = async (req, res, next) => {
     if (!user) {
       return res.status(403).json({
         error: 'Invalid or expired token',
+        action: 'login_required'
+      });
+    }
+
+    if (await sessionHasEnded(token)) {
+      return res.status(401).json({
+        error: 'This session has ended. Please sign in again.',
         action: 'login_required'
       });
     }
@@ -137,7 +174,8 @@ const optionalAuth = async (req, res, next) => {
 
     // Verify JWT
     const user = verifyJWT(token);
-    req.user = user; // Will be null if verification failed
+    // Null if verification failed or the session has ended
+    req.user = user && !(await sessionHasEnded(token)) ? user : null;
 
     next();
   } catch (error) {
