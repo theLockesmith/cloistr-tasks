@@ -2,7 +2,6 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import morgan from 'morgan';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
 import promClient from 'prom-client';
@@ -14,6 +13,7 @@ import { authenticateToken, optionalAuth, issueJWT } from './middleware/auth.js'
 import { authenticateTokenOrNip98 } from './middleware/nip98.js';
 import { listAccess, hasAccess, templateAccess, taskAccess, cardAccess } from './lib/access.js';
 import { notifyBoardContributors } from './lib/notify.js';
+import { accessLog, routePattern } from './lib/accessLog.js';
 
 // Import nostr-tools for signature verification
 import { verifyEvent, getPublicKey } from 'nostr-tools/pure';
@@ -134,7 +134,7 @@ const metricsMiddleware = (req, res, next) => {
   res.on('finish', () => {
     activeConnections.dec();
     const duration = Number(process.hrtime.bigint() - start) / 1e9;
-    const route = req.route?.path || req.path;
+    const route = routePattern(req);
     const labels = {
       method: req.method,
       route: route,
@@ -150,7 +150,7 @@ const metricsMiddleware = (req, res, next) => {
 // Middleware
 app.use(helmet());
 app.use(cors());
-app.use(morgan('combined'));
+app.use(accessLog);
 app.use(express.json());
 app.use(metricsMiddleware);
 
@@ -3218,6 +3218,10 @@ app.use((error, req, res, next) => {
   // the per-field checks for any bounded column the migration did not widen.
   if (error.code === '22001') {
     return res.status(400).json({ error: 'A value was too long for its column' });
+  }
+  // A malformed address: the message quotes it, and it may hold a feed token.
+  if (error instanceof URIError) {
+    return res.status(400).json({ error: 'Malformed address' });
   }
   console.error('Unhandled error:', error);
   res.status(500).json({ error: 'Internal server error' });

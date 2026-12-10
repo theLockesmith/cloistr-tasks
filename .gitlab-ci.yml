@@ -144,3 +144,16 @@ version-json:
   script:
     - for i in $(seq 1 30); do wget -qO- http://appundertest:8080/ >/dev/null 2>&1 && break; sleep 2; done
     - sh frontend/tests/version-json.sh http://appundertest:8080 "$CI_COMMIT_SHA"
+
+# No nginx log line may contain a calendar feed's token
+# (frontend/tests/access-log-image.sh). Runs inside the image build:frontend
+# just pushed, like config-js.
+access-log:
+  extends: .cloistr-rules
+  stage: smoke
+  needs: ["build:frontend"]
+  image:
+    name: "$CI_REGISTRY_IMAGE/frontend:$CI_COMMIT_SHORT_SHA"
+    entrypoint: [""]
+  script:
+    - sh frontend/tests/access-log-image.sh
