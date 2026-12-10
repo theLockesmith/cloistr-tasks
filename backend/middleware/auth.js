@@ -23,6 +23,12 @@ if (KNOWN_DEV_SECRETS.includes(JWT_SECRET)) {
 }
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
 
+// How long after signing in a session can still be refreshed, in seconds. The
+// same 30 days as the signer's own token. After that the user signs in again.
+const MAX_SESSION_AGE = 30 * 24 * 60 * 60;
+// Replicas' clocks may differ slightly; a sign-in time further ahead is invalid.
+const CLOCK_SKEW = 5 * 60;
+
 // Verify JWT token and extract user info
 function verifyJWT(token) {
   try {
@@ -42,12 +48,15 @@ function verifyJWT(token) {
   }
 }
 
-// Issue a new JWT for authenticated user
+// Issue a new JWT for authenticated user. auth_time is when the user signed
+// in: now, unless a refresh passes on the original.
 function issueJWT(pubkey, additionalClaims = {}) {
+  const now = Math.floor(Date.now() / 1000);
   const payload = {
     pubkey,
+    auth_time: now,
     ...additionalClaims,
-    iat: Math.floor(Date.now() / 1000)
+    iat: now
   };
 
   const token = jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
@@ -61,6 +70,23 @@ function issueJWT(pubkey, additionalClaims = {}) {
     expiresAt,
     expiresIn: decoded.exp - decoded.iat
   };
+}
+
+// Re-issue a valid JWT with a new expiry and the SAME sign-in time. Returns
+// null once the sign-in is more than MAX_SESSION_AGE old, so a session cannot
+// be renewed forever. Throws if the token itself is not valid.
+function refreshJWT(token) {
+  const claims = jwt.verify(token, JWT_SECRET);
+  // Tokens issued before auth_time existed count from their issue time.
+  const signedInAt = claims.auth_time === undefined ? claims.iat : claims.auth_time;
+  const age = Math.floor(Date.now() / 1000) - signedInAt;
+  if (!Number.isInteger(signedInAt) || age > MAX_SESSION_AGE || age < -CLOCK_SKEW) return null;
+
+  return issueJWT(claims.pubkey, {
+    username: claims.username || null,
+    email: claims.email || null,
+    auth_time: signedInAt
+  });
 }
 
 // Authentication middleware - validates JWT and sets req.user
@@ -179,6 +205,7 @@ export {
   requireOwnership,
   verifyJWT,
   issueJWT,
+  refreshJWT,
   JWT_SECRET,
   JWT_EXPIRES_IN
 };

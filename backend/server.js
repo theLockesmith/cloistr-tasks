@@ -10,7 +10,7 @@ import webpush from 'web-push';
 
 import { initializeDatabase, createPool, createAppPool } from './database/init.js';
 import { emptyToNull, toIntOrNull, isDoneColumnName } from './utils.js';
-import { authenticateToken, optionalAuth, issueJWT } from './middleware/auth.js';
+import { authenticateToken, optionalAuth, issueJWT, refreshJWT } from './middleware/auth.js';
 import { authenticateTokenOrNip98 } from './middleware/nip98.js';
 import { listAccess, hasAccess, templateAccess, taskAccess, cardAccess } from './lib/access.js';
 import { notifyBoardContributors } from './lib/notify.js';
@@ -410,14 +410,18 @@ app.post('/api/auth/verify', async (req, res) => {
   }
 });
 
-// Token refresh endpoint (re-issue JWT)
+// Token refresh endpoint (re-issue JWT), up to 30 days after signing in
 app.post('/api/auth/refresh', authenticateToken, async (req, res) => {
   try {
-    // User is already authenticated via middleware
-    const { token, expiresAt, expiresIn } = issueJWT(req.user.pubkey, {
-      username: req.user.username,
-      email: req.user.email
-    });
+    // The middleware has already validated this token.
+    const refreshed = refreshJWT(req.headers['authorization'].split(' ')[1]);
+    if (!refreshed) {
+      return res.status(401).json({
+        error: 'Session is too old to refresh. Please sign in again.',
+        action: 'login_required'
+      });
+    }
+    const { token, expiresAt, expiresIn } = refreshed;
 
     res.json({
       access_token: token,

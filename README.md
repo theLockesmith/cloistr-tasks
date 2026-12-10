@@ -70,7 +70,7 @@ cd backend && npm install && npm start
 - `GET /api/auth/config` - Auth configuration (supported NIPs)
 - `GET /api/auth/challenge` - Get authentication challenge
 - `POST /api/auth/verify` - Verify signed event, get JWT
-- `POST /api/auth/refresh` - Refresh JWT token
+- `POST /api/auth/refresh` - Refresh JWT token (refused more than 30 days after signing in)
 - `GET /api/auth/token-info` - Validate token and get user info
 
 ### User
