@@ -10,7 +10,7 @@ import { cardUrl, copyText, showCardInAddressBar } from '../lib/cardLink';
 import { priorityColor, dueLabel } from '../lib/cardFace';
 import { useEscapeKey } from '../lib/escapeKey';
 
-function BoardView({ list, onClose, apiCall, user, initialCardId, onInitialCardMissing }) {
+function BoardView({ list, onClose, apiCall, user, initialCardId, onInitialCardMissing, onListUpdated, onListDeleted }) {
   const [columns, setColumns] = useState([]);
   const [access, setAccess] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -768,10 +768,12 @@ function BoardView({ list, onClose, apiCall, user, initialCardId, onInitialCardM
             setBoardName(updatedList.name);
             setBoardDescription(updatedList.description);
             setShowEditBoard(false);
+            if (onListUpdated) onListUpdated(updatedList);
           }}
           onDelete={() => {
             setShowEditBoard(false);
             onClose();
+            if (onListDeleted) onListDeleted(list.id);
           }}
           apiCall={apiCall}
           user={user}

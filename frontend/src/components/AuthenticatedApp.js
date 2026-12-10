@@ -216,6 +216,19 @@ function AuthenticatedApp() {
     }
   };
 
+  // Board settings were saved. Merge rather than replace: the server returns
+  // the bare row, without the caller's `access`. The open board needs it too,
+  // or reopening its settings would start from the old values and saving again
+  // would undo the first save (including public/private).
+  const applyListUpdate = (updated) => {
+    setLists(prev => prev.map(l => (l.id === updated.id ? { ...l, ...updated } : l)));
+    setSelectedList(prev => (prev && prev.id === updated.id ? { ...prev, ...updated } : prev));
+  };
+
+  const removeList = (listId) => {
+    setLists(prev => prev.filter(l => l.id !== listId));
+  };
+
   const getCompletionPercentage = (list) => {
     const total = Number(list.total_tasks) || 0;
     const completed = Number(list.completed_tasks) || 0;
@@ -505,6 +518,8 @@ function AuthenticatedApp() {
           apiCall={apiCall}
           user={user}
           initialCardId={linkedCardId}
+          onListUpdated={applyListUpdate}
+          onListDeleted={removeList}
           onInitialCardMissing={() => {
             setCardLinkError('Card #' + linkedCardId + " doesn't exist, or this account can't see it.");
             setLinkedCardId(null);
