@@ -18,6 +18,7 @@ import {
   formatPubkey
 } from '../lib/nostr';
 import { refreshEndsSession } from '../lib/refreshOutcome';
+import { endServerSession } from '../lib/serverLogout';
 
 const AuthContext = createContext(null);
 
@@ -61,6 +62,9 @@ export const AuthProvider = ({ children }) => {
   const [signerAuthPending, setSignerAuthPending] = useState(false);
 
   const refreshTimerRef = useRef(null);
+  // Counts sign-outs, so a refresh still in flight at sign-out is ignored when
+  // it lands instead of storing a token for a session that is over.
+  const signOutsRef = useRef(0);
   // Stable ref to the current signer so retrySignerAuth (exposed on context)
   // can read it without requiring a dependency that would re-create the callback
   // on every auth state change.
@@ -70,6 +74,7 @@ export const AuthProvider = ({ children }) => {
 
   // Clear all auth state
   const clearAuth = useCallback(() => {
+    signOutsRef.current += 1;
     if (refreshTimerRef.current) {
       clearTimeout(refreshTimerRef.current);
       refreshTimerRef.current = null;
@@ -115,6 +120,7 @@ export const AuthProvider = ({ children }) => {
         return;
       }
 
+      const signOuts = signOutsRef.current;
       const response = await fetch(`${API_BASE}/auth/refresh`, {
         method: 'POST',
         headers: {
@@ -123,6 +129,7 @@ export const AuthProvider = ({ children }) => {
         }
       });
 
+      if (signOutsRef.current !== signOuts) return;
       if (refreshEndsSession(response.status)) {
         console.error('Token refresh refused');
         clearAuth();
@@ -131,6 +138,7 @@ export const AuthProvider = ({ children }) => {
       if (!response.ok) throw new Error('HTTP ' + response.status);
 
       const data = await response.json();
+      if (signOutsRef.current !== signOuts) return;
 
       localStorage.setItem('access_token', data.access_token);
       localStorage.setItem('token_expiry', data.expires_at);
@@ -180,24 +188,26 @@ export const AuthProvider = ({ children }) => {
         }
       });
 
-      if (!response.ok) {
+      if (refreshEndsSession(response.status)) {
         clearAuth();
         return false;
       }
+      if (!response.ok) throw new Error('HTTP ' + response.status);
 
       const data = await response.json();
-
       setUser(data.user);
-      setToken(storedToken);
-      setTokenExpiry(storedExpiry);
-
-      scheduleTokenRefresh(storedExpiry);
-      return true;
     } catch (error) {
-      console.error('Token validation error:', error);
-      clearAuth();
-      return false;
+      // The server could not say. The token has not been refused, so carry on
+      // with it rather than sign the user out here and in other Cloistr apps.
+      console.warn('Token validation not possible right now:', error);
+      const pubkey = localStorage.getItem('user_pubkey');
+      setUser(pubkey ? { id: pubkey, pubkey } : null);
     }
+    setToken(storedToken);
+    setTokenExpiry(storedExpiry);
+
+    scheduleTokenRefresh(storedExpiry);
+    return true;
   }, [API_BASE, clearAuth, scheduleTokenRefresh]);
 
   // Initialize auth state
@@ -377,8 +387,9 @@ export const AuthProvider = ({ children }) => {
   // Logout
   const logout = useCallback(() => {
     console.log('Logging out');
+    endServerSession(API_BASE, localStorage.getItem('access_token'));
     clearAuth();
-  }, [clearAuth]);
+  }, [API_BASE, clearAuth]);
 
   // Check if authenticated
   const isAuthenticated = useCallback(() => {

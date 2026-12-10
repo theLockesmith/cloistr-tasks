@@ -1,4 +1,5 @@
 // middleware/auth.js - Nostr authentication with JWT sessions
+import { createHash, randomUUID } from 'node:crypto';
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import { sessionsEndedFromEnv } from '../lib/sessionsEnded.js';
@@ -44,11 +45,53 @@ try {
 // existed count from their issue time.
 const signInTime = (claims) => (claims.auth_time === undefined ? claims.iat : claims.auth_time);
 
-// True when the signer has ended the session this (already verified) token is for.
-function sessionHasEnded(token) {
-  const claims = jwt.decode(token);
-  return sessionsEnded.ended(claims.pubkey, signInTime(claims));
+// Which session a token belongs to. Set at sign-in and kept by every refresh,
+// so it names all of a session's tokens and no other session's. Tokens issued
+// before sid existed get one from what a refresh has always kept the same.
+const sessionId = (claims) => claims.sid
+  || 'derived:' + createHash('sha256').update(`${claims.pubkey}:${signInTime(claims)}`).digest('hex');
+
+// Where signed-out sessions are recorded. A function, because server.js creates
+// its pool after this module loads (and tests swap it).
+let getPool = () => { throw new Error('no session store'); };
+const setSessionStore = (fn) => { getPool = fn; };
+
+// Record that the user signed out of the session this token is for. An expired
+// token will do: the session may have been refreshed since. Throws
+// JsonWebTokenError if the token is not ours, anything else if not recorded.
+async function endSession(token) {
+  const claims = jwt.verify(token, JWT_SECRET, { ignoreExpiration: true });
+  // The latest any token of this session could expire: refreshed at the last
+  // moment allowed, then used for its whole lifetime.
+  const { iat, exp } = jwt.decode(issueJWT(claims.pubkey).token);
+  const keepFor = MAX_SESSION_AGE + CLOCK_SKEW + Math.max(exp - iat, (claims.exp - claims.iat) || 0);
+  const pool = getPool();
+  await pool.query('DELETE FROM ended_sessions WHERE expires_at < NOW()');
+  await pool.query(
+    `INSERT INTO ended_sessions (session_id, expires_at)
+     VALUES ($1, NOW() + make_interval(secs => $2))
+     ON CONFLICT (session_id) DO NOTHING`,
+    [sessionId(claims), keepFor],
+  );
 }
+
+// Is the session this (already verified) token is for over? 'live'; 'ended' when
+// the user signed out of it or the signer ended it; 'unknown' when our own
+// record cannot be read.
+async function sessionState(token) {
+  const claims = jwt.decode(token);
+  try {
+    const { rowCount } = await getPool().query('SELECT 1 FROM ended_sessions WHERE session_id = $1', [sessionId(claims)]);
+    if (rowCount > 0) return 'ended';
+  } catch (error) {
+    console.error('Session lookup failed:', error.message);
+    return 'unknown';
+  }
+  return (await sessionsEnded.ended(claims.pubkey, signInTime(claims))) ? 'ended' : 'live';
+}
+
+// No `action`: the token may well be good, so this is not a sign-out.
+const sessionUnknown = (res) => res.status(503).json({ error: 'Cannot check your session right now. Try again later.' });
 
 // True when the signer account behind this pubkey has been deleted.
 const accountDeleted = (pubkey) => sessionsEnded.accountDeleted(pubkey);
@@ -73,12 +116,13 @@ function verifyJWT(token) {
 }
 
 // Issue a new JWT for authenticated user. auth_time is when the user signed
-// in: now, unless a refresh passes on the original.
+// in and sid which session this is: new, unless a refresh passes on the originals.
 function issueJWT(pubkey, additionalClaims = {}) {
   const now = Math.floor(Date.now() / 1000);
   const payload = {
     pubkey,
     auth_time: now,
+    sid: randomUUID(),
     ...additionalClaims,
     iat: now
   };
@@ -96,7 +140,7 @@ function issueJWT(pubkey, additionalClaims = {}) {
   };
 }
 
-// Re-issue a valid JWT with a new expiry and the SAME sign-in time. Throws if
+// Re-issue a valid JWT with a new expiry and the SAME sign-in time and session. Throws if
 // the token itself is not valid. Otherwise returns one of:
 //   { issued }            the new token
 //   { refused: 'over' }   the sign-in is more than MAX_SESSION_AGE old, or the
@@ -117,7 +161,8 @@ async function refreshJWT(token) {
     issued: issueJWT(claims.pubkey, {
       username: claims.username || null,
       email: claims.email || null,
-      auth_time: signedInAt
+      auth_time: signedInAt,
+      sid: sessionId(claims)
     })
   };
 }
@@ -145,7 +190,9 @@ const authenticateToken = async (req, res, next) => {
       });
     }
 
-    if (await sessionHasEnded(token)) {
+    const state = await sessionState(token);
+    if (state === 'unknown') return sessionUnknown(res);
+    if (state === 'ended') {
       return res.status(401).json({
         error: 'This session has ended. Please sign in again.',
         action: 'login_required'
@@ -177,8 +224,10 @@ const optionalAuth = async (req, res, next) => {
 
     // Verify JWT
     const user = verifyJWT(token);
+    const state = user && await sessionState(token);
+    if (state === 'unknown') return sessionUnknown(res);
     // Null if verification failed or the session has ended
-    req.user = user && !(await sessionHasEnded(token)) ? user : null;
+    req.user = state === 'live' ? user : null;
 
     next();
   } catch (error) {
@@ -248,6 +297,8 @@ export {
   issueJWT,
   refreshJWT,
   accountDeleted,
+  endSession,
+  setSessionStore,
   JWT_SECRET,
   JWT_EXPIRES_IN
 };

@@ -78,6 +78,7 @@ beforeAll(async () => {
   optionalAuth = mod.optionalAuth;
   issueJWT = mod.issueJWT;
   verifyJWT = mod.verifyJWT;
+  mod.setSessionStore(() => ({ query: async () => ({ rowCount: 0 }) })); // nobody has signed out
 });
 
 describe('issueJWT', () => {

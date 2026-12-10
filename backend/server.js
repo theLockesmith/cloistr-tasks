@@ -10,7 +10,7 @@ import webpush from 'web-push';
 
 import { initializeDatabase, createPool, createAppPool } from './database/init.js';
 import { emptyToNull, toIntOrNull, isDoneColumnName } from './utils.js';
-import { authenticateToken, optionalAuth, issueJWT, refreshJWT, accountDeleted } from './middleware/auth.js';
+import { authenticateToken, optionalAuth, issueJWT, refreshJWT, accountDeleted, endSession, setSessionStore } from './middleware/auth.js';
 import { authenticateTokenOrNip98 } from './middleware/nip98.js';
 import { listAccess, hasAccess, templateAccess, taskAccess, cardAccess } from './lib/access.js';
 import { notifyBoardContributors } from './lib/notify.js';
@@ -85,6 +85,7 @@ const port = process.env.PORT || 3000;
 
 // Global database pool
 let pool;
+setSessionStore(() => pool);
 
 // Prometheus metrics setup
 const register = new promClient.Registry();
@@ -440,6 +441,21 @@ app.post('/api/auth/refresh', authenticateToken, async (req, res) => {
       error: 'Internal server error during token refresh',
       details: error.message
     });
+  }
+});
+
+// Sign out: ends this session, whichever of its tokens is sent. The user's other
+// sessions carry on.
+app.post('/api/auth/logout', async (req, res) => {
+  const token = req.headers['authorization']?.split(' ')[1];
+  if (!token) return res.status(401).json({ error: 'Access token required' });
+  try {
+    await endSession(token);
+    res.status(204).send();
+  } catch (error) {
+    if (error.name === 'JsonWebTokenError') return res.status(403).json({ error: 'Invalid token' });
+    console.error('Sign-out not recorded:', error.message);
+    res.status(503).json({ error: 'Cannot sign out on the server right now. Try again later.' });
   }
 });
 
